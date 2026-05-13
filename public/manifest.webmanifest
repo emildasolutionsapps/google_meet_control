@@ -1,0 +1,12 @@
+{
+  "name": "MeetControl",
+  "short_name": "MeetControl",
+  "description": "Remote mute and camera for Google Meet",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#050608",
+  "theme_color": "#050608",
+  "icons": []
+}

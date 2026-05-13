@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#050608" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MeetControl" />
+  <title>MeetControl</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: radial-gradient(120% 80% at 20% 0%, #1a2234 0%, #050608 45%, #070a0c 100%);
+      color: #f4f6fb;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    /* Physical portrait → rotate layout so controls stay “landscape” */
+    @media screen and (orientation: portrait) {
+      .stage-rot {
+        position: fixed;
+        width: 100vh;
+        height: 100vw;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(90deg);
+        transform-origin: center center;
+      }
+    }
+    @media screen and (orientation: landscape) {
+      .stage-rot {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+    }
+    .stage-rot { z-index: 0; }
+    .app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex: 0 0 auto;
+      margin-bottom: 0.35rem;
+    }
+    .brand {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(244, 246, 251, 0.55);
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 0.35rem 0.6rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(244, 246, 251, 0.75);
+    }
+    .pill.on { border-color: rgba(110, 231, 183, 0.45); color: #b6f3d4; }
+    .main-row {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      justify-content: center;
+      gap: clamp(0.75rem, 3vw, 1.75rem);
+      min-height: 0;
+    }
+    .control {
+      flex: 1 1 0;
+      max-width: min(46vw, 300px);
+      min-width: 0;
+      border: none;
+      border-radius: 28px;
+      cursor: pointer;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.65rem;
+      padding: 1rem 0.75rem;
+      color: inherit;
+      font: inherit;
+      overflow: visible;
+      transition: transform 0.14s ease, box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .control:disabled { cursor: default; opacity: 0.82; }
+    .control:active:not(:disabled),
+    .control.tap { transform: scale(0.97); }
+    .control .glow {
+      position: absolute;
+      inset: -2px;
+      border-radius: 30px;
+      pointer-events: none;
+      opacity: 0.55;
+      background: radial-gradient(60% 60% at 30% 0%, rgba(255, 255, 255, 0.22), transparent 70%);
+    }
+    .control.on {
+      background: linear-gradient(165deg, rgba(46, 196, 132, 0.55), rgba(12, 92, 62, 0.55));
+      border: 1px solid rgba(134, 239, 199, 0.45);
+    }
+    .control.off {
+      background: linear-gradient(165deg, rgba(220, 70, 90, 0.55), rgba(110, 24, 38, 0.55));
+      border: 1px solid rgba(254, 165, 180, 0.45);
+    }
+    .control.err { animation: errflash 1.5s ease; }
+    @keyframes errflash {
+      0%, 100% { box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
+      20%, 55% { box-shadow: 0 0 0 4px rgba(255, 165, 0, 0.55), 0 18px 42px rgba(0, 0, 0, 0.55); }
+    }
+    .control.muted-pulse {
+      animation: pulse-ring 2.2s ease-in-out infinite;
+    }
+    @keyframes pulse-ring {
+      0%, 100% { box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), 0 0 0 0 rgba(255, 120, 140, 0.35); }
+      50% { box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), 0 0 0 14px rgba(255, 120, 140, 0); }
+    }
+    .icon-wrap {
+      width: 64px;
+      height: 64px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .icon {
+      width: 36px;
+      height: 36px;
+      display: block;
+      overflow: visible;
+      flex-shrink: 0;
+    }
+    .label {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-align: center;
+      line-height: 1.25;
+      max-width: 95%;
+      color: rgba(255, 255, 255, 0.92);
+    }
+    .sub {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: rgba(255, 255, 255, 0.55);
+      text-align: center;
+    }
+    .fab {
+      position: absolute;
+      top: max(0.35rem, env(safe-area-inset-top));
+      right: max(0.35rem, env(safe-area-inset-right));
+      width: 46px;
+      height: 46px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(10, 12, 18, 0.65);
+      color: #e8ecff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+      z-index: 5;
+    }
+    .fab:active { transform: scale(0.95); }
+    .loading {
+      position: absolute;
+      left: 50%;
+      bottom: max(0.75rem, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.4);
+      z-index: 2;
+    }
+    .loading[hidden] { display: none !important; }
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 20;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .backdrop.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .panel {
+      position: fixed;
+      z-index: 30;
+      top: 0;
+      right: 0;
+      height: 100%;
+      width: min(360px, 92vw);
+      background: linear-gradient(180deg, #121722, #0b0e14);
+      border-left: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: -18px 0 50px rgba(0, 0, 0, 0.55);
+      transform: translateX(100%);
+      transition: transform 0.24s ease;
+      display: flex;
+      flex-direction: column;
+      padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    }
+    .panel.show { transform: translateX(0); }
+    .panel h2 {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 0.75rem;
+      color: rgba(244, 246, 251, 0.92);
+    }
+    .field { margin-bottom: 0.85rem; }
+    .field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(244, 246, 251, 0.55);
+      margin-bottom: 0.35rem;
+    }
+    .field input[type="text"],
+    .field input[type="url"] {
+      width: 100%;
+      padding: 0.55rem 0.65rem;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(0, 0, 0, 0.35);
+      color: #f4f6fb;
+      font-size: 14px;
+    }
+    .row-btns {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .btn-sm {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0.55rem 0.65rem;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f4f6fb;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-sm.primary {
+      background: linear-gradient(165deg, rgba(59, 130, 246, 0.55), rgba(30, 64, 175, 0.55));
+      border-color: rgba(147, 197, 253, 0.45);
+    }
+    .btn-sm:active { transform: scale(0.98); }
+    .hint {
+      font-size: 12px;
+      line-height: 1.45;
+      color: rgba(244, 246, 251, 0.62);
+      margin-top: 0.35rem;
+    }
+    .history {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.45rem;
+    }
+    .chip {
+      font-size: 12px;
+      padding: 0.35rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(244, 246, 251, 0.85);
+      cursor: pointer;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.65rem 0.7rem;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(0, 0, 0, 0.28);
+    }
+    .toggle span {
+      font-size: 13px;
+      font-weight: 700;
+      color: rgba(244, 246, 251, 0.9);
+    }
+    .panel-scroll {
+      overflow: auto;
+      flex: 1 1 auto;
+      min-height: 0;
+      padding-right: 0.15rem;
+    }
+    .close-x {
+      align-self: flex-end;
+      margin-bottom: 0.25rem;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f4f6fb;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-rot">
+    <div class="app">
+      <button type="button" class="fab" id="btnSettings" aria-label="Settings" title="Settings">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/>
+        </svg>
+      </button>
+
+      <div class="top-bar">
+        <div class="brand">MeetControl</div>
+        <div class="pill" id="syncPill" hidden>Sync</div>
+      </div>
+
+      <div class="main-row">
+        <button type="button" class="control" id="btnMute" aria-label="Microphone">
+          <span class="glow" aria-hidden="true"></span>
+          <span class="icon-wrap">
+            <svg class="icon" id="iconMute" viewBox="0 0 24 24" aria-hidden="true"></svg>
+          </span>
+          <span class="label" id="labelMute">Unmuted</span>
+          <span class="sub" id="subMute">Tap to toggle</span>
+        </button>
+        <button type="button" class="control" id="btnCam" aria-label="Camera">
+          <span class="glow" aria-hidden="true"></span>
+          <span class="icon-wrap">
+            <svg class="icon" id="iconCam" viewBox="0 0 24 24" aria-hidden="true"></svg>
+          </span>
+          <span class="label" id="labelCam">Cam On</span>
+          <span class="sub" id="subCam">Tap to toggle</span>
+        </button>
+      </div>
+
+      <div id="loading" class="loading">Connecting…</div>
+    </div>
+  </div>
+
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+  <aside id="panel" class="panel" aria-hidden="true">
+    <button type="button" class="close-x" id="btnClose" aria-label="Close settings">×</button>
+    <h2>Settings</h2>
+    <div class="panel-scroll">
+      <div class="field">
+        <label for="apiBase">Server URL (optional)</label>
+        <input id="apiBase" type="url" inputmode="url" autocomplete="off" placeholder="Leave blank to use this page’s address" />
+        <p class="hint">Example: <span style="white-space:nowrap">http://192.168.1.10:8080</span>. Saved in this browser (localStorage).</p>
+        <div class="row-btns" style="margin-top:0.55rem">
+          <button type="button" class="btn-sm primary" id="btnSaveUrl">Save &amp; use</button>
+          <button type="button" class="btn-sm" id="btnClearUrl">Use this page</button>
+        </div>
+        <div class="history" id="urlHistory"></div>
+      </div>
+
+      <div class="field">
+        <div class="toggle">
+          <span>Sync mode</span>
+          <input type="checkbox" id="chkSync" />
+        </div>
+        <p class="hint">When on, if the mic (or camera) on screen disagrees with the laptop, the first tap on that control pulls the real state from the server and <strong>does not</strong> send a hotkey. Tap again to toggle Meet.</p>
+        <div class="row-btns" style="margin-top:0.55rem">
+          <button type="button" class="btn-sm" id="btnAlignNow">Align to PC now</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Install (PWA)</label>
+        <p class="hint">Android Chrome: use Install if prompted. iOS Safari: Share → Add to Home Screen.</p>
+        <div class="row-btns" style="margin-top:0.55rem">
+          <button type="button" class="btn-sm primary" id="btnInstall" hidden>Install app</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    var LS_BASE = 'meetcontrol_api_base';
+    var LS_HIST = 'meetcontrol_url_history';
+    var LS_SYNC = 'meetcontrol_sync_mode';
+    var COOLDOWN_MS = 500;
+
+    var truth = { muted: false, cameraOff: false };
+    var display = { muted: false, cameraOff: false };
+
+    var loadingEl = document.getElementById('loading');
+    var btnMute = document.getElementById('btnMute');
+    var btnCam = document.getElementById('btnCam');
+    var iconMute = document.getElementById('iconMute');
+    var iconCam = document.getElementById('iconCam');
+    var labelMute = document.getElementById('labelMute');
+    var labelCam = document.getElementById('labelCam');
+    var subMute = document.getElementById('subMute');
+    var subCam = document.getElementById('subCam');
+    var syncPill = document.getElementById('syncPill');
+    var backdrop = document.getElementById('backdrop');
+    var panel = document.getElementById('panel');
+    var btnSettings = document.getElementById('btnSettings');
+    var btnClose = document.getElementById('btnClose');
+    var apiBaseInput = document.getElementById('apiBase');
+    var btnSaveUrl = document.getElementById('btnSaveUrl');
+    var btnClearUrl = document.getElementById('btnClearUrl');
+    var urlHistoryEl = document.getElementById('urlHistory');
+    var chkSync = document.getElementById('chkSync');
+    var btnAlignNow = document.getElementById('btnAlignNow');
+    var btnInstall = document.getElementById('btnInstall');
+
+    var pollUiReady = false;
+    var deferredInstallPrompt = null;
+
+    function apiUrl(rel) {
+      var raw = (localStorage.getItem(LS_BASE) || '').trim();
+      if (!raw) return rel;
+      var base = raw.replace(/\/$/, '');
+      try {
+        return new URL(rel.replace(/^\//, ''), base + '/').href;
+      } catch (e) {
+        return rel;
+      }
+    }
+
+    function loadHistory() {
+      try {
+        var a = JSON.parse(localStorage.getItem(LS_HIST) || '[]');
+        return Array.isArray(a) ? a : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveHistory(arr) {
+      localStorage.setItem(LS_HIST, JSON.stringify(arr.slice(0, 16)));
+    }
+
+    function rememberUrl(u) {
+      if (!u) return;
+      var list = loadHistory().filter(function (x) { return x !== u; });
+      list.unshift(u);
+      saveHistory(list);
+    }
+
+    function getSyncMode() {
+      return localStorage.getItem(LS_SYNC) === '1';
+    }
+
+    function setSyncMode(on) {
+      localStorage.setItem(LS_SYNC, on ? '1' : '0');
+      syncPill.hidden = !on;
+      syncPill.classList.toggle('on', !!on);
+      chkSync.checked = !!on;
+      subMute.textContent = on ? 'Tap: sync or toggle' : 'Tap to toggle';
+      subCam.textContent = on ? 'Tap: sync or toggle' : 'Tap to toggle';
+    }
+
+    function openSettings() {
+      apiBaseInput.value = (localStorage.getItem(LS_BASE) || '').trim();
+      setSyncMode(getSyncMode());
+      renderHistory();
+      backdrop.classList.add('show');
+      panel.classList.add('show');
+      panel.setAttribute('aria-hidden', 'false');
+      backdrop.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeSettings() {
+      backdrop.classList.remove('show');
+      panel.classList.remove('show');
+      panel.setAttribute('aria-hidden', 'true');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    function renderHistory() {
+      urlHistoryEl.innerHTML = '';
+      loadHistory().forEach(function (u) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = u;
+        b.title = u;
+        b.addEventListener('click', function () {
+          apiBaseInput.value = u;
+        });
+        urlHistoryEl.appendChild(b);
+      });
+    }
+
+    function svgMic(on) {
+      if (on) {
+        return '<g transform="translate(12 12) scale(0.92) translate(-12 -12)"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3s-3 1.34-3 3v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></g>';
+      }
+      return '<path fill="currentColor" d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.51.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>';
+    }
+
+    function svgCam(on) {
+      if (on) {
+        return '<path fill="currentColor" d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/>';
+      }
+      return '<path fill="currentColor" d="M21 6.5l-4 4V7c0-.55-.45-1-1-1H9.82L21 17.18V6.5zM3.27 2L2 3.27 4.73 6H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.21 0 .39-.08.54-.18L19.73 21 21 19.73 3.27 2z"/>';
+    }
+
+    function render() {
+      btnMute.classList.toggle('on', !display.muted);
+      btnMute.classList.toggle('off', display.muted);
+      btnMute.classList.toggle('muted-pulse', display.muted);
+      labelMute.textContent = display.muted ? 'Muted' : 'Unmuted';
+      iconMute.innerHTML = svgMic(!display.muted);
+
+      btnCam.classList.toggle('on', !display.cameraOff);
+      btnCam.classList.toggle('off', display.cameraOff);
+      labelCam.textContent = display.cameraOff ? 'Cam Off' : 'Cam On';
+      iconCam.innerHTML = svgCam(!display.cameraOff);
+    }
+
+    function tapAnim(el) {
+      el.classList.add('tap');
+      setTimeout(function () { el.classList.remove('tap'); }, 120);
+    }
+
+    function showError(btn) {
+      btn.classList.add('err');
+      var lab = btn.querySelector('.label');
+      lab.textContent = 'Error';
+      setTimeout(function () {
+        btn.classList.remove('err');
+        render();
+      }, 1500);
+    }
+
+    async function fetchStateSnapshot() {
+      try {
+        var res = await fetch(apiUrl('/state'));
+        if (!res.ok) return null;
+        var data = await res.json();
+        return { muted: !!data.muted, cameraOff: !!data.cameraOff };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function pollState() {
+      try {
+        var res = await fetch(apiUrl('/state'));
+        var data = await res.json();
+        var next = { muted: !!data.muted, cameraOff: !!data.cameraOff };
+        truth = next;
+        display = next;
+        render();
+      } catch (e) {}
+      if (!pollUiReady) {
+        pollUiReady = true;
+        loadingEl.hidden = true;
+      }
+    }
+
+    async function postToggle(action, btn) {
+      tapAnim(btn);
+      btn.disabled = true;
+      try {
+        var res = await fetch(apiUrl('/' + action), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) throw new Error(data.error || 'request failed');
+        display = { muted: !!data.muted, cameraOff: !!data.cameraOff };
+        truth = { ...display };
+        render();
+      } catch (e) {
+        showError(btn);
+      } finally {
+        setTimeout(function () { btn.disabled = false; }, COOLDOWN_MS);
+      }
+    }
+
+    async function handleMute() {
+      if (getSyncMode()) {
+        btnMute.disabled = true;
+        try {
+          var snap = await fetchStateSnapshot();
+          if (snap && display.muted !== snap.muted) {
+            tapAnim(btnMute);
+            display = { ...display, muted: snap.muted };
+            truth = snap;
+            render();
+            return;
+          }
+        } finally {
+          setTimeout(function () { btnMute.disabled = false; }, COOLDOWN_MS);
+        }
+      }
+      await postToggle('mute', btnMute);
+    }
+
+    async function handleCam() {
+      if (getSyncMode()) {
+        btnCam.disabled = true;
+        try {
+          var snap = await fetchStateSnapshot();
+          if (snap && display.cameraOff !== snap.cameraOff) {
+            tapAnim(btnCam);
+            display = { ...display, cameraOff: snap.cameraOff };
+            truth = snap;
+            render();
+            return;
+          }
+        } finally {
+          setTimeout(function () { btnCam.disabled = false; }, COOLDOWN_MS);
+        }
+      }
+      await postToggle('camera', btnCam);
+    }
+
+    btnMute.addEventListener('click', function () { handleMute(); });
+    btnCam.addEventListener('click', function () { handleCam(); });
+
+    btnSettings.addEventListener('click', openSettings);
+    btnClose.addEventListener('click', closeSettings);
+    backdrop.addEventListener('click', closeSettings);
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeSettings();
+    });
+
+    btnSaveUrl.addEventListener('click', function () {
+      var v = apiBaseInput.value.trim().replace(/\/$/, '');
+      if (v) {
+        try {
+          new URL(v);
+        } catch (e) {
+          alert('That does not look like a valid URL.');
+          return;
+        }
+        localStorage.setItem(LS_BASE, v);
+        rememberUrl(v);
+      } else {
+        localStorage.removeItem(LS_BASE);
+      }
+      renderHistory();
+      pollState();
+      closeSettings();
+    });
+
+    btnClearUrl.addEventListener('click', function () {
+      apiBaseInput.value = '';
+      localStorage.removeItem(LS_BASE);
+      renderHistory();
+      pollState();
+      closeSettings();
+    });
+
+    chkSync.addEventListener('change', function () {
+      setSyncMode(chkSync.checked);
+    });
+
+    btnAlignNow.addEventListener('click', async function () {
+      var snap = await fetchStateSnapshot();
+      if (!snap) {
+        alert('Could not read state from the server.');
+        return;
+      }
+      truth = snap;
+      display = snap;
+      render();
+    });
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      btnInstall.hidden = false;
+    });
+
+    btnInstall.addEventListener('click', async function () {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      try {
+        await deferredInstallPrompt.userChoice;
+      } catch (e) {}
+      deferredInstallPrompt = null;
+      btnInstall.hidden = true;
+    });
+
+    setSyncMode(getSyncMode());
+
+    setInterval(pollState, 1000);
+    pollState();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register(new URL('/sw.js', window.location.origin).href).catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
